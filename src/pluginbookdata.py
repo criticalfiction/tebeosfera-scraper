@@ -48,6 +48,10 @@ class PluginBookData(BookData):
             self._number_s = sstr(crbook.Number) if crbook.Number else ''
             self._title_s = sstr(crbook.Title) if crbook.Title else ''
             self._volume_n = int(crbook.Volume) if crbook.Volume else -1
+            self._alternate_series_s = sstr(crbook.AlternateSeries) \
+                if hasattr(crbook, 'AlternateSeries') and crbook.AlternateSeries else ''
+            self._alternate_number_s = sstr(crbook.AlternateNumber) \
+                if hasattr(crbook, 'AlternateNumber') and crbook.AlternateNumber else ''
             self._publisher_s = sstr(crbook.Publisher) if crbook.Publisher else ''
             self._imprint_s = sstr(crbook.Imprint) if hasattr(crbook, 'Imprint') and crbook.Imprint else ''
             self._format_s = sstr(crbook.Format) if hasattr(crbook, 'Format') and crbook.Format else ''
@@ -117,6 +121,14 @@ class PluginBookData(BookData):
 
             if 'volume_n' in ok_to_update and self._volume_n > 0:
                 book.Volume = self._volume_n
+
+            if 'alternate_series_s' in ok_to_update and \
+                    hasattr(book, 'AlternateSeries'):
+                book.AlternateSeries = self._alternate_series_s
+
+            if 'alternate_number_s' in ok_to_update and \
+                    hasattr(book, 'AlternateNumber'):
+                book.AlternateNumber = self._alternate_number_s
 
             if 'publisher_s' in ok_to_update:
                 book.Publisher = self._publisher_s

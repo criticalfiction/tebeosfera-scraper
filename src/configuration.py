@@ -71,6 +71,17 @@ class Configuration(object):
     # Leave Title alone when the scraped title is just the series name.
     title_only_if_different_b = True
 
+    # Issues found by searching for the issue itself, rather than through
+    # its collection (for collections whose issues have nothing to do with
+    # each other). After choosing one, ask which of these to apply...
+    standalone_prompt_b = True
+    # ...Alternate Series from the collection name, Alternate Number from
+    # the issue number, and Series from the issue's own title. None is the
+    # default: the issue is filed as usual (the collection name is the
+    # Series, and the issue number is the Number).
+    standalone_alt_series_b = False
+    standalone_alt_number_b = False
+    standalone_series_from_title_b = False
     # ComicRack has no translator field: list translators as writers,
     # after the original writers.
     translators_as_writers_b = True
@@ -113,6 +124,8 @@ class Configuration(object):
         'copy_penciller_to_colorist_b', 'title_only_if_different_b',
         'translators_as_writers_b',
         'set_spanish_language_b',
+        'standalone_prompt_b', 'standalone_alt_series_b',
+        'standalone_alt_number_b', 'standalone_series_from_title_b',
     ]
 
     # Replaced by the three copy_penciller_to_* settings (see load_defaults)

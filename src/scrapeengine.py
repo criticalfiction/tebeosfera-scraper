@@ -16,6 +16,8 @@ from comicbook import ComicBook
 from searchform import SearchForm
 from seriesform import SeriesForm, SeriesFormResult
 from issueform import IssueForm, IssueFormResult
+from standaloneform import StandaloneForm
+from dbmodels import StandaloneOptions
 from comicform import ComicForm
 from configform import ConfigForm
 import tbfscraper
@@ -213,7 +215,8 @@ class ScrapeEngine(object):
             try:
                 issue = tbfscraper.query_issue(
                     issue_ref, name_style=self.config.credit_name_style_n)
-                book.update(issue)
+                # An issue found by issue search is filed the way it was.
+                book.update(issue, book.standalone_options_of(issue))
                 return BookStatus("SCRAPED")
             except:
                 log.debug_exc('Error during fast rescrape')
@@ -255,6 +258,9 @@ class ScrapeEngine(object):
                 elif search_form_result.equals("PERMSKIP"):
                     book.skip_forever()
                     return BookStatus("SKIPPED")
+                elif search_form_result.equals("ISSUES"):
+                    return self.__scrape_by_issue_search(
+                        book, search_form_result.get_search_terms_s())
 
             # Query tebeosfera for matching collections
             series_refs = tbfscraper.search_collections(
@@ -286,6 +292,8 @@ class ScrapeEngine(object):
                     return BookStatus("SKIPPED")
                 elif series_form_result.equals("SEARCH"):
                     return BookStatus("UNSCRAPED")
+                elif series_form_result.equals("ISSUES"):
+                    return self.__scrape_by_issue_search(book, search_terms_s)
                 elif series_form_result.equals("SHOW") or \
                      series_form_result.equals("OK"):
                     selected_ref = series_form_result.get_ref()
@@ -339,6 +347,69 @@ class ScrapeEngine(object):
 
         # Should never get here
         raise Exception('Unexpected exit from __scrape_book')
+
+    # =========================================================================
+    def __scrape_by_issue_search(self, book, search_terms_s):
+        '''
+        Scrapes a book by searching tebeosfera for the issue itself, for
+        comics in a collection that has nothing to do with them. Once the
+        user has chosen an issue, they choose what to file the collection
+        name, issue number and issue title under (see StandaloneOptions),
+        unless the configuration says not to ask.
+        '''
+        if not search_terms_s:
+            return BookStatus("UNSCRAPED")
+
+        issue_refs = tbfscraper.search_issues(
+            search_terms_s, self.config.max_search_results_n)
+        if self.__cancelled_b:
+            return BookStatus("SKIPPED")
+        if not issue_refs:
+            return BookStatus("UNSCRAPED", search_terms_s)
+
+        config = self.config
+        while True:
+            with IssueForm(self.comicrack.MainWindow, '', issue_refs,
+                           book.issue_num_s, search_terms_s) as issue_form:
+                issue_form_result = issue_form.show_form()
+
+            log.debug('User chose: %s' % issue_form_result.get_debug_string())
+            if issue_form_result.equals("CANCEL") or self.__cancelled_b:
+                self.__cancelled_b = True
+                return BookStatus("SKIPPED")
+            elif issue_form_result.equals("SKIP"):
+                return BookStatus("SKIPPED")
+            elif issue_form_result.equals("PERMSKIP"):
+                book.skip_forever()
+                return BookStatus("SKIPPED")
+            elif issue_form_result.equals("BACK"):
+                return BookStatus("UNSCRAPED")
+
+            # The collection name and the issue number are only known once
+            # the issue's own page has been read.
+            log.debug('Querying tebeosfera for issue details...')
+            issue = tbfscraper.query_issue(
+                issue_form_result.get_ref(),
+                name_style=config.credit_name_style_n)
+
+            options = StandaloneOptions(config.standalone_alt_series_b,
+                                        config.standalone_alt_number_b,
+                                        config.standalone_series_from_title_b)
+            if config.standalone_prompt_b:
+                with StandaloneForm(self.comicrack.MainWindow, issue,
+                                    options) as standalone_form:
+                    standalone_result = standalone_form.show_form()
+                log.debug('User chose: %s' %
+                          standalone_result.get_debug_string())
+                if standalone_result.equals("CANCEL") or self.__cancelled_b:
+                    self.__cancelled_b = True
+                    return BookStatus("SKIPPED")
+                elif standalone_result.equals("BACK"):
+                    continue  # back to the list of issues
+                options = standalone_result.get_options()
+
+            book.update(issue, options)
+            return BookStatus("SCRAPED")
 
     # =========================================================================
     def __choose_issue_ref(self, book, scraped_series, force_dialog_b):

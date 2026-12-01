@@ -9,13 +9,15 @@ License: Apache 2.0
 import clr
 import log
 import utils
+import tbfscraper
 from utils import sstr, natural_compare
 from cvform import CVForm
 from coverpanel import CoverPanel
 
 clr.AddReference('System.Windows.Forms')
 from System.Windows.Forms import DataGridView, DataGridViewTextBoxColumn, \
-    DataGridViewAutoSizeColumnsMode, DataGridViewSelectionMode, \
+    DataGridViewAutoSizeColumnsMode, DataGridViewAutoSizeColumnMode, \
+    DataGridViewSelectionMode, \
     Button, Label, DialogResult, ScrollBars, \
     DataGridViewColumnHeadersHeightSizeMode, Keys, Control, MessageBox, MessageBoxButtons, \
     MessageBoxIcon
@@ -65,18 +67,28 @@ class IssueForm(CVForm):
     '''
     A dialog that shows a list of issues (numeros) for a series and lets
     the user select one.
+
+    With search_terms_s, the list is instead the result of an issue search
+    (see tbfscraper.search_issues): issues from any collection, shown by
+    name in the site's ranking order, with no issue number to sort or
+    pre-select by.
     '''
 
-    def __init__(self, parent, series_name_s, issue_refs, book_issue_num_s=None):
+    def __init__(self, parent, series_name_s, issue_refs, book_issue_num_s=None,
+                 search_terms_s=None):
         super(IssueForm, self).__init__(parent, 'issueform_loc', 'issueform_sz')
         self.Text = 'Select Issue'
         # Inner area: grid x 10-480, cover x 490-690, y 35-315;
-        # buttons y 325-355.
-        self.ClientSize = Size(700, 365)
+        # buttons y 325-355. An issue search lists the issue names too, so
+        # its grid is wider (x 10-770, cover x 780-980).
+        self.__grid_w = 470 if search_terms_s is None else 760
+        self.ClientSize = Size(self.__grid_w + 230, 365)
         self.__series_name_s = series_name_s or ''
+        self.__search_terms_s = search_terms_s
         self.__issue_refs = list(issue_refs)
-        # Sort by natural order of issue number
-        self.__issue_refs.sort(lambda a, b: natural_compare(a.issue_num_s, b.issue_num_s))
+        if search_terms_s is None:
+            # Sort by natural order of issue number
+            self.__issue_refs.sort(lambda a, b: natural_compare(a.issue_num_s, b.issue_num_s))
         self.__book_issue_num_s = book_issue_num_s or ''
         self.__selected_ref = None
         self.__dgv = None
@@ -94,17 +106,22 @@ class IssueForm(CVForm):
 
         # Header label
         header = Label()
-        header.Text = 'Issues in "%s". Select the correct one:' % \
-            self.__series_name_s
+        if self.__search_terms_s is None:
+            header.Text = 'Issues in "%s". Select the correct one:' % \
+                self.__series_name_s
+        else:
+            header.Text = 'Found %d issues matching "%s". Select the ' \
+                'correct one:' % (len(self.__issue_refs),
+                                  self.__search_terms_s)
         header.Location = Point(10, 5)
-        header.Size = Size(680, 25)
+        header.Size = Size(self.__grid_w + 210, 25)
         header.Font = Font(FontFamily.GenericSansSerif, 9, FontStyle.Bold)
         self.Controls.Add(header)
 
         # DataGridView for issues
         self.__dgv = DataGridView()
         self.__dgv.Location = Point(10, 35)
-        self.__dgv.Size = Size(470, 280)
+        self.__dgv.Size = Size(self.__grid_w, 280)
         self.__dgv.AllowUserToAddRows = False
         self.__dgv.AllowUserToDeleteRows = False
         self.__dgv.ReadOnly = True
@@ -122,7 +139,7 @@ class IssueForm(CVForm):
 
         # Cover preview of the selected issue
         self.__cover = CoverPanel()
-        self.__cover.Location = Point(490, 35)
+        self.__cover.Location = Point(self.__grid_w + 20, 35)
         self.__cover.Size = Size(200, 280)
         self.Controls.Add(self.__cover)
         # Issues past the gallery's first 50 have no title/date yet; they
@@ -130,6 +147,14 @@ class IssueForm(CVForm):
         self.__cover.on_details = self.__on_details
 
         # Add columns
+        if self.__search_terms_s is not None:
+            # the collection the issue belongs to, then its number in it
+            col_coll = DataGridViewTextBoxColumn()
+            col_coll.Name = 'Collection'
+            col_coll.HeaderText = 'Collection'
+            col_coll.FillWeight = 200
+            self.__dgv.Columns.Add(col_coll)
+
         col_num = DataGridViewTextBoxColumn()
         col_num.Name = 'Number'
         col_num.HeaderText = '#'
@@ -148,17 +173,31 @@ class IssueForm(CVForm):
         col_date.FillWeight = 80
         self.__dgv.Columns.Add(col_date)
 
+        if self.__search_terms_s is not None:
+            # The collection, number and date take the room their text
+            # needs (at any font size); the title gets the rest.
+            for col in (col_coll, col_num, col_date):
+                col.AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells
+            col_title.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill
+
         # Populate rows
         selected_idx = 0
         for i, ref in enumerate(self.__issue_refs):
             idx = self.__dgv.Rows.Add()
             row = self.__dgv.Rows[idx]
-            row.Cells[0].Value = ref.issue_num_s
-            row.Cells[1].Value = ref.title_s
-            row.Cells[2].Value = ref.date_s
+            if self.__search_terms_s is None:
+                num = ref.issue_num_s
+            else:
+                # an issue found by search has no number of its own yet; the
+                # site's name for it is "COLLECTION (YEAR, PUBLISHER) NUMBER"
+                collection, num = tbfscraper.issue_label_parts(ref.label_s)
+                row.Cells['Collection'].Value = collection
+            row.Cells['Number'].Value = num
+            row.Cells['Title'].Value = ref.title_s
+            row.Cells['Date'].Value = ref.date_s
             row.Tag = ref
             # Try to pre-select the matching issue number
-            if self.__book_issue_num_s and \
+            if self.__search_terms_s is None and self.__book_issue_num_s and \
                ref.issue_num_s == self.__book_issue_num_s:
                 selected_idx = idx
 
@@ -169,37 +208,13 @@ class IssueForm(CVForm):
         self.Controls.Add(self.__dgv)
 
         # Buttons
-        btn_y = 325
-
-        ok_btn = Button()
-        ok_btn.Text = 'OK'
-        ok_btn.Location = Point(10, btn_y)
-        ok_btn.Size = Size(90, 30)
-        ok_btn.Click += self.__on_ok
-        self.Controls.Add(ok_btn)
-
-        back_btn = Button()
-        back_btn.Text = 'Go Back'
-        back_btn.Location = Point(110, btn_y)
-        back_btn.Size = Size(90, 30)
-        back_btn.Click += self.__on_back
-        self.Controls.Add(back_btn)
-
-        skip_btn = Button()
-        skip_btn.Text = 'Skip'
-        skip_btn.Location = Point(210, btn_y)
-        skip_btn.Size = Size(90, 30)
-        skip_btn.Click += self.__on_skip
-        self.Controls.Add(skip_btn)
-
-        cancel_btn = Button()
-        cancel_btn.Text = 'Cancel'
-        cancel_btn.Location = Point(310, btn_y)
-        cancel_btn.Size = Size(90, 30)
-        cancel_btn.Click += self.__on_cancel
-        self.Controls.Add(cancel_btn)
-
-        self.AcceptButton = ok_btn
+        buttons = self.add_button_row([
+            ('OK', self.__on_ok),
+            ('Go Back' if self.__search_terms_s is None else 'Search Again',
+             self.__on_back),
+            ('Skip', self.__on_skip),
+            ('Cancel', self.__on_cancel)], 10, 325)
+        self.AcceptButton = buttons[0]
 
     # =========================================================================
     def __get_selected_ref(self):
@@ -227,10 +242,10 @@ class IssueForm(CVForm):
         for i in range(self.__dgv.Rows.Count):
             row = self.__dgv.Rows[i]
             if row.Tag == ref:
-                if not row.Cells[1].Value:
-                    row.Cells[1].Value = details.get('title', '')
-                if not row.Cells[2].Value:
-                    row.Cells[2].Value = details.get('date', '')
+                if not row.Cells['Title'].Value:
+                    row.Cells['Title'].Value = details.get('title', '')
+                if not row.Cells['Date'].Value:
+                    row.Cells['Date'].Value = details.get('date', '')
                 break
 
     # =========================================================================

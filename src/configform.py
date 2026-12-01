@@ -10,7 +10,7 @@ License: Apache 2.0
 import clr
 import log
 import utils
-from cvform import CVForm
+from cvform import CVForm, text_height as _text_height
 from configuration import Configuration
 
 clr.AddReference('System.Windows.Forms')
@@ -31,21 +31,6 @@ from System.Drawing import Size, Point, Font, FontStyle, FontFamily, \
 # label hides its last line and a checkbox cuts off the end of its text.
 # The Behavior and Credits tabs are laid out by stack_layout instead, which
 # gives each label and checkbox the height its wrapped text needs.
-def _text_height(control, width):
-    '''The height control needs to show all its text, wrapped at width.'''
-    if isinstance(control, Label):
-        return control.GetPreferredSize(Size(width, 0)).Height
-    if isinstance(control, CheckBox):
-        one_line = control.GetPreferredSize(Size.Empty)
-        text = TextRenderer.MeasureText(control.Text, control.Font)
-        box = one_line.Width - text.Width        # the tick box and spacing
-        wrapped = TextRenderer.MeasureText(control.Text, control.Font,
-                                           Size(width - box, 0),
-                                           TextFormatFlags.WordBreak)
-        # at least a normal checkbox row (23 px at 96 DPI for an 8pt font)
-        return max(control.Font.Height + 10,
-                   wrapped.Height + one_line.Height - text.Height)
-    return control.Height
 def stack_layout(page, items):
     '''
     Places items, a list of (control, space above it at 96 DPI), one under
@@ -238,7 +223,39 @@ class ConfigForm(CVForm):
                      [(style_label, 16), (self.__name_style, 3)])
         self.__tabs.Controls.Add(tab_credits)
 
-        # --- Tab 3: Advanced ---
+        # --- Tab 4: Issue Search ---
+        tab_issues = TabPage()
+        tab_issues.Text = 'Issue Search'
+
+        issues_note = Label()
+        issues_note.Text = ('For comics in a collection that has nothing to do '
+                            'with them, use Search Issues to find the issue '
+                            'itself instead of its collection. Unless you '
+                            'tick any of these, an issue is filed as usual: '
+                            'the collection name as Series and the issue '
+                            'number as Number.')
+        issues_note.Location = Point(10, 8)
+        issues_note.Size = Size(480, 64)
+        tab_issues.Controls.Add(issues_note)
+
+        issues_items = [
+            ('standalone_prompt_b',
+             'Ask which of these to apply after choosing an issue'),
+            ('standalone_alt_series_b',
+             'Set Alternate Series from the collection name'),
+            ('standalone_alt_number_b',
+             'Set Alternate Number from the issue number '
+             '(the book\'s Number is left alone)'),
+            ('standalone_series_from_title_b',
+             'Set Series from the issue\'s own title '
+             '(Title is left alone)'),
+        ]
+        boxes = self.__add_checkboxes(tab_issues, issues_items, top=78)
+        stack_layout(tab_issues, [(issues_note, 8)] +
+                     [(cb, 8 if i == 0 else 1) for i, cb in enumerate(boxes)])
+        self.__tabs.Controls.Add(tab_issues)
+
+        # --- Tab 5: Advanced ---
         tab_advanced = TabPage()
         tab_advanced.Text = 'Advanced'
 

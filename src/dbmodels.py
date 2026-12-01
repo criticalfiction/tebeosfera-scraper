@@ -118,10 +118,13 @@ class IssueRef(object):
     title_s       -- the title of this issue, or ''
     thumb_url_s   -- URL to a thumbnail image, or None
     url_s         -- the full URL to the issue page on tebeosfera.com
+    label_s       -- the issue's full name as an issue search lists it
+                     (e.g. 'JAIMITO 1 (2012, CARAMBA)'), or ''
     '''
 
     def __init__(self, issue_num_s, issue_key, title_s='', thumb_url_s=None,
-                 url_s='', date_s=''):
+                 url_s='', date_s='', label_s=''):
+        self.__label_s = label_s or ''
         self.__issue_num_s = sstr(issue_num_s) if issue_num_s else ''
         self.__issue_key = sstr(issue_key)
         self.__title_s = title_s or ''
@@ -133,6 +136,10 @@ class IssueRef(object):
     @property
     def issue_num_s(self):
         return self.__issue_num_s
+
+    @property
+    def label_s(self):
+        return self.__label_s
 
     @property
     def date_s(self):
@@ -179,6 +186,33 @@ class IssueRef(object):
 
     def __repr__(self):
         return 'IssueRef(%s)' % self._cmpkey_s
+
+
+# ===========================================================================
+class StandaloneOptions(object):
+    '''
+    How to file an issue that was found by searching for the issue itself,
+    for collections whose issues have nothing to do with each other (the
+    collection name says nothing about the issue). Which of these to do, all
+    off by default (then the issue is filed as usual: the collection name is
+    the Series and the issue number is the Number):
+
+    alt_series        -- the collection name goes in Alternate Series
+    alt_number        -- the issue number goes in Alternate Number (and the
+                         book's own Number is left alone)
+    series_from_title -- the issue's own title goes in Series, so the issue
+                         stands alone (and Title is left alone)
+    '''
+
+    def __init__(self, alt_series=False, alt_number=False,
+                 series_from_title=False):
+        self.alt_series = bool(alt_series)
+        self.alt_number = bool(alt_number)
+        self.series_from_title = bool(series_from_title)
+
+    def __str__(self):
+        return 'alt_series=%s, alt_number=%s, series_from_title=%s' % (
+            self.alt_series, self.alt_number, self.series_from_title)
 
 
 # ===========================================================================
@@ -249,6 +283,11 @@ class Issue(object):
     @property
     def issue_num_s(self):
         return self.__issue_num_s
+
+    @issue_num_s.setter
+    def issue_num_s(self, val):
+        # an issue found by search starts without a number; the page has it
+        self.__issue_num_s = sstr(val).strip() if val else ''
 
     @property
     def url_s(self):

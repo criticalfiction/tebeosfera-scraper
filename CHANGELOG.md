@@ -1,4 +1,28 @@
 # Changelog
+## 0.9.3
+### Added
+- **Search Issues.** On tebeosfera a collection is sometimes a comic line or
+  imprint rather than a series: a publisher's banner over comics that have
+  nothing to do with each other, and often no numbering of its own (for
+  example `Colección Jaimito` or `Colección Sillón Orejero`,
+  with 557 unrelated issues). The collection name then says nothing about the
+  issue, so searching for it finds nothing useful. A **Search Issues** button
+  on the search dialog (shown when a search finds nothing) and on the series
+  list (when none of the series is right) searches tebeosfera's issues by
+  name instead. After you choose an issue, a dialog offers three optional
+  ways to file it: the line or collection name as Alternate Series, the issue
+  number as Alternate Number (the book's own Number is left alone), and the
+  issue's own title as Series (Title is left alone). None is ticked by
+  default, which files the issue as usual (the collection name is the Series
+  and the issue number is the Number). The new **Issue Search** settings tab
+  sets which are ticked and can skip the dialog. A fast rescrape of such a
+  book files it the same way again, working out the choice from the
+  Alternate Series and Alternate Number it already holds.
+- The issue search list shows each issue's collection (cased as a name, with
+  its year and publisher) and its number in separate columns, and is wide
+  enough to read them.
+- The issue number is now read from the issue's own page (it wins over the
+  number in the collection's list), which an issue found by search needs.
 ## 0.9.2
 ### Added
 - New **Credits** setting, "Authors whose signature differs from their real

@@ -31,7 +31,8 @@ from System.Drawing import Size, Point, Font, FontStyle, Color, FontFamily
 class SeriesFormResult(object):
     '''
     The result of the SeriesForm dialog.
-    id: 'OK'|'SHOW'|'SKIP'|'PERMSKIP'|'SEARCH'|'CANCEL'
+    id: 'OK'|'SHOW'|'SKIP'|'PERMSKIP'|'SEARCH'|'ISSUES'|'CANCEL'
+    (ISSUES: none of the series is right; search for issues instead)
     '''
 
     def __init__(self, dialog_result, series_ref=None):
@@ -48,6 +49,8 @@ class SeriesFormResult(object):
             self.__id = 'PERMSKIP'
         elif dialog_result == DialogResult.Retry:
             self.__id = 'SEARCH'
+        elif dialog_result == DialogResult.No:
+            self.__id = 'ISSUES'
         elif dialog_result == DialogResult.Cancel:
             self.__id = 'CANCEL'
         else:
@@ -169,45 +172,17 @@ class SeriesForm(CVForm):
 
         self.Controls.Add(self.__dgv)
 
-        # Buttons
-        btn_y = 325
-
-        ok_btn = Button()
-        ok_btn.Text = 'OK'
-        ok_btn.Location = Point(10, btn_y)
-        ok_btn.Size = Size(90, 30)
-        ok_btn.Click += self.__on_ok
-        self.Controls.Add(ok_btn)
-
-        show_btn = Button()
-        show_btn.Text = 'Show Issues'
-        show_btn.Location = Point(110, btn_y)
-        show_btn.Size = Size(100, 30)
-        show_btn.Click += self.__on_show_issues
-        self.Controls.Add(show_btn)
-
-        search_btn = Button()
-        search_btn.Text = 'Search Again'
-        search_btn.Location = Point(220, btn_y)
-        search_btn.Size = Size(100, 30)
-        search_btn.Click += self.__on_search_again
-        self.Controls.Add(search_btn)
-
-        skip_btn = Button()
-        skip_btn.Text = 'Skip'
-        skip_btn.Location = Point(330, btn_y)
-        skip_btn.Size = Size(90, 30)
-        skip_btn.Click += self.__on_skip
-        self.Controls.Add(skip_btn)
-
-        cancel_btn = Button()
-        cancel_btn.Text = 'Cancel'
-        cancel_btn.Location = Point(430, btn_y)
-        cancel_btn.Size = Size(90, 30)
-        cancel_btn.Click += self.__on_cancel
-        self.Controls.Add(cancel_btn)
-
-        self.AcceptButton = ok_btn
+        # Buttons. Search Issues is for when none of the series is right: the
+        # comic may be in a collection that has nothing to do with it, so
+        # look for the issue itself.
+        buttons = self.add_button_row([
+            ('OK', self.__on_ok),
+            ('Show Issues', self.__on_show_issues),
+            ('Search Again', self.__on_search_again),
+            ('Search Issues', self.__on_search_issues),
+            ('Skip', self.__on_skip),
+            ('Cancel', self.__on_cancel)], 10, 325)
+        self.AcceptButton = buttons[0]
 
     # =========================================================================
     def __get_selected_ref(self):
@@ -252,6 +227,11 @@ class SeriesForm(CVForm):
     # =========================================================================
     def __on_search_again(self, sender, event):
         self.DialogResult = DialogResult.Retry  # SEARCH
+        self.Close()
+
+    # =========================================================================
+    def __on_search_issues(self, sender, event):
+        self.DialogResult = DialogResult.No  # ISSUES
         self.Close()
 
     # =========================================================================

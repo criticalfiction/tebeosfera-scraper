@@ -260,6 +260,26 @@ SEARCH_TABLE = 'T3_publicaciones'   # the table the site labels "Colecciones"
 _ARTICLES = set(['el', 'la', 'los', 'las', 'lo', 'un', 'una', 'the'])
 
 
+SEARCH_TABLE_ISSUES = 'T3_numeros'  # the table the site labels "Numeros"
+
+
+def _post_search(table, search_terms):
+    '''
+    Posts a search to the site's search endpoint for one table and returns
+    the HTML of its results.
+    '''
+    log.debug('searching tebeosfera (%s) for: %s' % (table, search_terms))
+    html = post_url(full_url(SEARCH_PATH),
+                    [('tabla', table), ('busqueda', search_terms)])
+    # The endpoint answers "Error de acceso ajax (...)" if it doesn't like
+    # the request (e.g. no tebeosfera Referer). Don't report that as "no
+    # results".
+    if html and html.strip().startswith('Error de acceso'):
+        raise Exception('tebeosfera.com refused the search request: %s'
+                        % html.strip()[:80])
+    return html
+
+
 def search_collections(search_terms, max_results=0):
     '''
     Searches tebeosfera.com for collections matching the given search terms.
@@ -271,15 +291,7 @@ def search_collections(search_terms, max_results=0):
     if not search_terms:
         return []
 
-    log.debug('searching tebeosfera for: %s' % search_terms)
-    html = post_url(full_url(SEARCH_PATH),
-                    [('tabla', SEARCH_TABLE), ('busqueda', search_terms)])
-    # The endpoint answers "Error de acceso ajax (...)" if it doesn't like
-    # the request (e.g. no tebeosfera Referer). Don't report that as "no
-    # results".
-    if html and html.strip().startswith('Error de acceso'):
-        raise Exception('tebeosfera.com refused the search request: %s'
-                        % html.strip()[:80])
+    html = _post_search(SEARCH_TABLE, search_terms)
 
     ranked = []
     wanted = normalize_title(search_terms)
@@ -343,6 +355,118 @@ def parse_search_results(html):
             url_s=full_url('/colecciones/%s.html' % slug))
         results.append((ref, title))
     return results
+
+
+# ===========================================================================
+def search_issues(search_terms, max_results=0):
+    '''
+    Searches tebeosfera.com for individual issues (numeros) matching the
+    given search terms, whatever collection they belong to. For comics
+    grouped in a collection with no relation to each other, where the
+    collection name says nothing about the issue.
+    Returns a list of IssueRef objects (without an issue number, which only
+    the issue's own page gives), best matches first. If max_results is > 0
+    the list is cut to that length after ranking.
+    Network errors are raised to the caller.
+    '''
+    search_terms = (search_terms or '').strip()
+    if not search_terms:
+        return []
+
+    html = _post_search(SEARCH_TABLE_ISSUES, search_terms)
+    wanted = normalize_title(search_terms)
+    ranked = []
+    for i, ref in enumerate(parse_issue_search_results(html)):
+        # the sort is stable, so equal ranks keep the site's order
+        ranked.append((_rank(wanted, ref.title_s, ref.label_s), i, ref))
+    ranked.sort()
+    results = [r[-1] for r in ranked]
+    log.debug('issue search found %d results' % len(results))
+    if max_results > 0:
+        results = results[:max_results]
+    return results
+
+
+# ===========================================================================
+RE_ISSUE_RESULT_LINK = re.compile(
+    r'<a\s+href="(?:https?://[^"/]+)?/numeros/([^"]+?)\.html"[^>]*>(.*?)</a>',
+    re.IGNORECASE | re.DOTALL)
+RE_SPAN = re.compile(r'<span\b[^>]*>(.*?)</span>', re.IGNORECASE | re.DOTALL)
+
+
+def parse_issue_search_results(html):
+    '''
+    Parses the HTML the search endpoint returns for the issues table.
+    Returns a list of IssueRef in the order the site returned them. Each
+    row's link reads "NAME (YEAR, PUBLISHER)<span> : TITLE</span>".
+    '''
+    results = []
+    seen = set()
+    if not html:
+        return results
+
+    for row in html.split('class="linea_resultados"')[1:]:
+        link = RE_ISSUE_RESULT_LINK.search(row)
+        if not link:
+            continue
+        slug = link.group(1)
+        if slug in seen:
+            continue
+        seen.add(slug)
+
+        inner = link.group(2)
+        span = RE_SPAN.search(inner)
+        title = ''
+        if span:
+            title = strip_tags(html_decode(span.group(1))).strip()
+            title = re.sub(r'^:\s*', '', title)
+            inner = inner[:span.start()] + inner[span.end():]
+        label = strip_tags(html_decode(inner)).strip()
+
+        date_m = RE_PUB_DATE.search(_text(row[link.end():]))
+        date = _display_date_text(date_m.group(0)) if date_m else ''
+
+        # the thumbnail comes before the link in each row
+        thumb_m = RE_RESULT_THUMB.search(row, 0, link.start())
+        thumb = full_url(thumb_m.group(1)) if thumb_m else None
+
+        results.append(IssueRef(
+            issue_num_s='',
+            issue_key=slug,
+            title_s=utils.smart_title(title) if title else '',
+            date_s=date,
+            thumb_url_s=thumb,
+            url_s=full_url('/numeros/%s.html' % slug),
+            label_s=label))
+    return results
+
+
+# "NAME (YEAR, PUBLISHER) -SUBTITLE- NUMBER": the subtitle and number are
+# optional ("MIEDO (2003, GLENAT)", "JAIMITO (2012, CARAMBA) 1",
+# "JAIMITO (1943, VALENCIANA) -AVENTURAS- 1 (s/n)").
+RE_ISSUE_LABEL = re.compile(
+    r'^(?P<name>.*?)\s*\((?P<year>\d{4})\s*,\s*(?P<pub>[^)]*)\)'
+    r'(?:\s*(?P<sub>-[^-].*?-)(?=\s|$))?\s*(?P<num>.*)$')
+
+
+def issue_label_parts(label):
+    '''
+    Splits the name an issue search result goes by, for display, into
+    (collection, number): "JAIMITO (2012, CARAMBA) 1" is
+    ("Jaimito (2012, Caramba)", "1"). The collection is cased like a name
+    rather than the site's capitals. A label of another shape is returned
+    whole, with no number.
+    '''
+    label = (label or '').strip()
+    m = RE_ISSUE_LABEL.match(label)
+    if not m:
+        return utils.smart_title(label), ''
+    collection = '%s (%s, %s)' % (
+        utils.smart_title(m.group('name')), m.group('year'),
+        _publisher_name(m.group('pub').strip()))
+    if m.group('sub'):
+        collection += ' ' + utils.smart_title(m.group('sub'))
+    return collection, m.group('num').strip()
 
 
 # ===========================================================================
@@ -836,6 +960,21 @@ def _issue_title(heading):
     if notes:
         return ' '.join([notes[0]] + ['(%s)' % n for n in notes[1:]])
     return utils.smart_title(_text(parts[0]))
+def _header_number(head):
+    """
+    The issue number from the header row's inner HTML, which reads
+    "<strong>N<ordinal></strong> 10 <strong>de</strong> <a ...>SERIES</a>".
+    '' when it says "s/n" (no number) or isn't there.
+    """
+    m = re.match(r'(?is)(.*?)<strong>\s*de\s*</strong>', head or '')
+    if not m:
+        return ''
+    num = _text(m.group(1))
+    # "n<ordinal sign> 3" -> "3"
+    num = re.sub(r'(?i)^n(?:\xba|\xb0|o\.?)\s*', '', num).strip()
+    return '' if num.lower() == 's/n' else num
+
+
 def parse_issue_page(html, issue, name_style=NAME_SIGNATURE):
     """
     Parses an issue (numero) page and fills in the given Issue.
@@ -858,6 +997,12 @@ def parse_issue_page(html, issue, name_style=NAME_SIGNATURE):
     if coll:
         issue.series_key = coll.group(1)
         issue.series_name_s = utils.smart_title(_text(coll.group(2)))
+    # The page's own number wins: an issue found by search doesn't have one
+    # yet, and a rescrape starts from the book's Number, which isn't the
+    # collection's when the issue was filed as a standalone one.
+    number = _header_number(head)
+    if number:
+        issue.issue_num_s = number
 
     # The publisher row follows the header row, up to the first spacer div
     # (later entity links are the distributor, printer, etc). It is

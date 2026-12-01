@@ -96,16 +96,16 @@ def fake_book(**kw):
         Web='', Writer='', Penciller='', Inker='', Colorist='', Letterer='',
         CoverArtist='', Editor='', Genre='', Characters='', ISSN='', ISBN='',
         FilePath='C:\\comics\\miedo.cbz', LanguageISO='', BlackAndWhite=YesNo('Unknown'),
-        Notes=''))
+        Notes='', AlternateSeries='', AlternateNumber=''))
     b.__dict__.update(kw)
     return b
 
-def scrape(issue, crbook, **opts):
+def scrape(issue, crbook, standalone=None, **opts):
     cfg = cfgmod.Configuration()
     for k, v in opts.items():
         setattr(cfg, k, v)
     scraper = types.SimpleNamespace(config=cfg, comicrack=None)
-    ComicBook(crbook, scraper).update(issue)
+    ComicBook(crbook, scraper).update(issue, standalone)
     return crbook
 
 b = scrape(miedo, fake_book(Series='miedo (typed by hand)'), copy_penciller_to_inker_b=True, copy_penciller_to_cover_artist_b=True, copy_penciller_to_colorist_b=True)
@@ -347,6 +347,114 @@ check('includes the last paragraph', u'Andana Gr\xe0fica recupera esta obra' in 
 check('no control characters left', any(u'\x80' <= c <= u'\x9f' for c in summ), False)
 check('0x97 became an em dash', u'soledad\u2014 comienza' in summ, True)
 check('Miedo summary unchanged', miedo.summary_s.startswith(u'Libro de 48 p\xe1ginas en color'), True)
+
+print('--- issue search results (offline)')
+row = (u'<div class="linea_resultados" style="clear:both;"><div><a href="https://x/img/a.jpg">'
+       u'<img id="img_principal" src="https://x/img/R-100_a.jpg" /></a></div>'
+       u'<a href="/numeros/albert_monteys_el_show_de_2018_caramba.html">ALBERT MONTEYS, EL SHOW DE '
+       u'(2018, CARAMBA)<span style="font-weight: bold; color: #666;"> : EL SHOW DE ALBERT MONTEYS</span></a>'
+       u'<br><div><div>EL SHOW DE ALBERT MONTEYS </div><div>1-III-2018 <strong>&middot;</strong> CARTON&Eacute; </div></div></div>')
+found = tbf.parse_issue_search_results(row + row.replace('albert_monteys', 'other') + row)
+check('duplicate slugs dropped', len(found), 2)
+check('slug is the key', found[0].issue_key, 'albert_monteys_el_show_de_2018_caramba')
+check('url', found[0].url_s, 'https://www.tebeosfera.com/numeros/albert_monteys_el_show_de_2018_caramba.html')
+check('label', found[0].label_s, 'ALBERT MONTEYS, EL SHOW DE (2018, CARAMBA)')
+check('title from the span', found[0].title_s, 'El Show de Albert Monteys')
+check('date', found[0].date_s, '1 Mar 2018')
+check('thumbnail', found[0].thumb_url_s, 'https://x/img/R-100_a.jpg')
+check('no number until the page is read', found[0].issue_num_s, '')
+check('no results', tbf.parse_issue_search_results('<div></div>'), [])
+
+print('--- issue number from the page header (offline)')
+HN = tbf._header_number
+check('numbered', HN(u'<strong><span style="color:#626160;">N\xba</span></strong> 10 <strong>de</strong> '
+                     u'<a href="/colecciones/x.html">X</a>'), '10')
+check('letters kept', HN(u'<strong><span>N\xba</span></strong> V1 <strong>de</strong> <a>X</a>'), 'V1')
+check('s/n has no number', HN(u's/n  <strong>de</strong> <a>X</a>'), '')
+check('no header', HN(''), '')
+
+print('--- issue search result names (offline)')
+LP = tbf.issue_label_parts
+check('collection and number', LP('JAIMITO (2012, CARAMBA) 1'), ('Jaimito (2012, Caramba)', '1'))
+check('subtitle kept with the collection', LP('JAIMITO (1943, VALENCIANA) -AVENTURAS- 1 (s/n)'),
+      ('Jaimito (1943, Valenciana) -Aventuras-', '1 (s/n)'))
+check('no number', LP('ALBERT MONTEYS, EL SHOW DE (2018, CARAMBA)'),
+      ('Albert Monteys, el Show de (2018, Caramba)', ''))
+check('short publisher stays upper-case', LP('ZONA 84 (1984, EDT) V1'), ('Zona 84 (1984, EDT)', 'V1'))
+check('other shape returned whole', LP('WEIRD LABEL'), ('Weird Label', ''))
+check('empty', LP(''), ('', ''))
+
+print('--- live: issue search')
+jr = tbf.search_issues('Andanzas por la India', 5)
+check('found by its title', [r.issue_key for r in jr][:1], ['jaimito_1943_valenciana_-aventuras-_1_s_n'])
+check('capped', len(tbf.search_issues('jaimito', 3)), 3)
+check('no match', tbf.search_issues('zzzzqqqq'), [])
+jai = tbf.query_issue(tbf.IssueRef('', 'jaimito_2012_caramba_1',
+      url_s='https://www.tebeosfera.com/numeros/jaimito_2012_caramba_1.html'))
+check('number read from the page', jai.issue_num_s, '1')
+check('collection', jai.series_name_s, u'Colecci\xf3n Jaimito')
+check('own title', jai.title_s, u'Ser un Hombre. C\xf3mo y por Qu\xe9')
+check('page number wins over a wrong one', tbf.query_issue(tbf.IssueRef('7', 'jaimito_2012_caramba_1',
+      url_s='https://www.tebeosfera.com/numeros/jaimito_2012_caramba_1.html')).issue_num_s, '1')
+
+print('--- standalone issue filing')
+SO = sys.modules['dbmodels'].StandaloneOptions
+b = scrape(jai, fake_book(Series='jaimito', Number='5'), standalone=SO())
+check('default options: filed as usual (collection is the Series)',
+      (b.Series, b.Number, b.AlternateSeries, b.AlternateNumber),
+      (u'Colecci\xf3n Jaimito', '1', '', ''))
+b = scrape(jai, fake_book(Series='jaimito', Number='5'), standalone=SO(True, True, True))
+check('Series <- issue title', b.Series, u'Ser un Hombre. C\xf3mo y por Qu\xe9')
+check('Alternate Series <- collection', b.AlternateSeries, u'Colecci\xf3n Jaimito')
+check('Alternate Number <- issue number', b.AlternateNumber, '1')
+check('Number left alone', b.Number, '5')
+check('Title left alone', b.Title, '')
+b = scrape(jai, fake_book(Series='jaimito', Title='mine'), standalone=SO(True, True, True))
+check('existing Title kept', b.Title, 'mine')
+b = scrape(jai, fake_book(Series='jaimito'), standalone=SO(True, False, False))
+check('alt series only: Series is the collection', (b.Series, b.AlternateSeries, b.AlternateNumber),
+      (u'Colecci\xf3n Jaimito', u'Colecci\xf3n Jaimito', ''))
+check('alt series only: Number set as usual', b.Number, '1')
+b = scrape(jai, fake_book(), standalone=SO(False, True, False))
+check('alt number only: Number left alone', (b.Number, b.AlternateNumber, b.AlternateSeries), ('', '1', ''))
+b = scrape(jai, fake_book(), standalone=SO(False, False, True))
+check('title as Series only', (b.Series, b.AlternateSeries, b.Number),
+      (u'Ser un Hombre. C\xf3mo y por Qu\xe9', '', '1'))
+b = scrape(jai, fake_book(AlternateSeries='old', AlternateNumber='9'), standalone=SO(True, True, True), ow_existing_b=False)
+check('overwrite off: alternates kept', (b.AlternateSeries, b.AlternateNumber), ('old', '9'))
+b = scrape(jai, fake_book())
+check('no standalone options: alternates untouched', (b.AlternateSeries, b.AlternateNumber), ('', ''))
+check('no standalone options: collection is the Series', b.Series, u'Colecci\xf3n Jaimito')
+nt = sys.modules['dbmodels'].Issue(tbf.IssueRef('', 'n', url_s='http://x'))
+nt.series_name_s = 'Coleccion'
+b = scrape(nt, fake_book(), standalone=SO(True, True, True))
+check('no own title: Series stays the collection', b.Series, 'Coleccion')
+check('no number: Alternate Number stays blank', b.AlternateNumber, '')
+
+print('--- a rescrape files a standalone issue the same way')
+def detect(crbook):
+    scraper = types.SimpleNamespace(config=cfgmod.Configuration(), comicrack=None)
+    o = ComicBook(crbook, scraper).standalone_options_of(jai)
+    return None if o is None else (o.alt_series, o.alt_number, o.series_from_title)
+b = scrape(jai, fake_book(), standalone=SO(True, True, True))
+check('all three detected', detect(b), (True, True, True))
+b = scrape(jai, fake_book(), standalone=SO(True, False, True))
+check('no alternate number', detect(b), (True, False, True))
+b = scrape(jai, fake_book(), standalone=SO(False, True, False))
+check('alternate number only', detect(b), (False, True, False))
+check('ordinary book is not standalone', detect(scrape(jai, fake_book())), None)
+check('series matching the title alone is not enough',
+      detect(fake_book(Series=u'Ser un hombre. c\xf3mo y por qu\xe9')), None)
+
+print('--- issue search settings')
+c = cfgmod.Configuration()
+check('defaults: ask, but file as usual', (c.standalone_prompt_b, c.standalone_alt_series_b,
+      c.standalone_alt_number_b, c.standalone_series_from_title_b), (True, False, False, False))
+cfgmod.load_map = lambda p: {'standalone_alt_series_b': True, 'standalone_prompt_b': False}
+c = cfgmod.Configuration()
+check('saved values read', (c.standalone_prompt_b, c.standalone_alt_series_b, c.standalone_alt_number_b),
+      (False, True, False))
+cfgmod.load_map = lambda p: {}
 
 print('\n%d failure(s)' % len(fails))
 sys.exit(1 if fails else 0)

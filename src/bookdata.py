@@ -26,6 +26,7 @@ class BookData(object):
     # The set of all metadata property names that BookData manages.
     ALL_PROPERTIES = frozenset([
         'series_s', 'number_s', 'title_s', 'volume_n',
+        'alternate_series_s', 'alternate_number_s',
         'publisher_s', 'imprint_s', 'format_s',
         'pub_year_n', 'pub_month_n', 'pub_day_n',
         'page_count_n', 'summary_s', 'webpage_s',
@@ -44,6 +45,8 @@ class BookData(object):
         self._number_s = ''
         self._title_s = ''
         self._volume_n = -1
+        self._alternate_series_s = ''
+        self._alternate_number_s = ''
         self._publisher_s = ''
         self._imprint_s = ''
         self._format_s = ''
@@ -106,6 +109,23 @@ class BookData(object):
         self._updated.add('title_s')
 
     @property
+    def alternate_series_s(self):
+        return self._alternate_series_s
+
+    @alternate_series_s.setter
+    def alternate_series_s(self, val):
+        self._alternate_series_s = sstr(val).strip() if val else ''
+        self._updated.add('alternate_series_s')
+
+    @property
+    def alternate_number_s(self):
+        return self._alternate_number_s
+
+    @alternate_number_s.setter
+    def alternate_number_s(self, val):
+        self._alternate_number_s = sstr(val).strip() if val else ''
+        self._updated.add('alternate_number_s')
+    @property
     def volume_n(self):
         return self._volume_n
 
@@ -115,6 +135,8 @@ class BookData(object):
             self._volume_n = int(val)
         except:
             self._volume_n = -1
+        self._alternate_series_s = ''
+        self._alternate_number_s = ''
         self._updated.add('volume_n')
 
     @property

@@ -10,7 +10,11 @@ The plugin's UI follows the pattern established by the [Comic Vine Scraper](http
 
 ## Features
 
-- Search tebeosfera.com for comic series by name
+- Search tebeosfera.com for comic series by name, or for individual issues
+  when a collection is really a comic line or imprint, a publisher's banner
+  over comics that have nothing to do with each other (optionally, the line
+  or collection name can be filed as Alternate Series, the issue number as
+  Alternate Number, and the issue's own title as Series)
 - Interactive series and issue selection dialogs
 - Scrapes the following metadata:
   - Series name, issue number, title
@@ -49,6 +53,7 @@ Access via **File > Automation > Tebeosfera Scraper Config** (or the ConfigScrip
 
 - **Fields tab**: Toggle which metadata fields to scrape
 - **Behavior tab**: Overwrite existing data, auto-choose series, fast rescrape, etc.
+- **Issue Search tab**: Choose how an issue found with **Search Issues** is filed
 - **Advanced tab**: Advanced settings (scrape delay, max search results, publisher aliases, ignored publishers)
 
 ## Building
@@ -79,7 +84,8 @@ The plugin is written in IronPython 2 and uses .NET WinForms for the UI. Key com
 | `configuration.py` | Settings persistence |
 | `searchform.py` | Search terms input dialog |
 | `seriesform.py` | Series selection dialog (DataGridView) |
-| `issueform.py` | Issue selection dialog (DataGridView) |
+| `issueform.py` | Issue selection dialog (DataGridView), also lists issue search results |
+| `standaloneform.py` | Dialog choosing how an issue found by issue search is filed |
 | `configform.py` | Configuration dialog (tabbed) |
 | `comicform.py` | Status window (persistent during scrape) |
 | `utils.py` | Utility functions |

@@ -14,6 +14,7 @@ import utils
 from utils import sstr, strip_accents
 from pluginbookdata import PluginBookData
 from tbfscraper import normalize_title
+from dbmodels import StandaloneOptions
 
 clr.AddReference('System')
 from System import String, BitConverter
@@ -169,18 +170,45 @@ class ComicBook(object):
             pass
 
     # =========================================================================
-    def update(self, issue):
+    def standalone_options_of(self, issue):
+        '''
+        The StandaloneOptions this book was last scraped with, worked out
+        from what it holds now, or None if it wasn't scraped as a standalone
+        issue (see update). Lets a rescrape of an issue found by issue
+        search file it the same way again. It counts as standalone only if
+        Alternate Series or Alternate Number still hold what that would have
+        put there.
+        '''
+        bd = self.__bookdata
+        def same(a, b):
+            return bool(a and b) and normalize_title(a) == normalize_title(b)
+        alt_series = same(bd.alternate_series_s, issue.series_name_s)
+        alt_number = bool(issue.issue_num_s) and \
+            bd.alternate_number_s == issue.issue_num_s
+        if not (alt_series or alt_number):
+            return None
+        return StandaloneOptions(alt_series, alt_number,
+                                 same(bd.series_s, issue.title_s))
+
+    # =========================================================================
+    def update(self, issue, standalone=None):
         '''
         Applies the data from the given scraped Issue to this book, respecting
         the configuration's field-update flags, overwrite rules, and
         ignore-blanks rules.
+
+        standalone is a StandaloneOptions for an issue found by issue search,
+        whose collection has nothing to do with the issue itself: it files
+        the collection name and issue number as Alternate Series and
+        Alternate Number, and the issue's own title as Series.
         '''
         config = self.__scraper.config
         bd = self.__bookdata
 
         def allowed(config_flag, current_val, new_val):
             """Field enabled + overwrite / ignore-blanks rules."""
-            if not getattr(config, config_flag, False):
+            # config_flag None: the field is wanted regardless of settings
+            if config_flag and not getattr(config, config_flag, False):
                 return False
             new_blank = utils.is_blank(new_val)
             old_blank = utils.is_blank(current_val)
@@ -221,9 +249,24 @@ class ComicBook(object):
             normalize_title(issue.title_s) in \
             (normalize_title(issue.series_name_s), normalize_title(bd.series_s))
 
+        # An issue found by issue search: its own title is the Series, the
+        # collection and number go in the alternate fields, and the fields
+        # they replace are left alone. Title is skipped too when the Series
+        # now says the same thing.
+        series = issue.series_name_s
+        extra = []
+        if standalone:
+            if standalone.series_from_title and issue.title_s:
+                series = issue.title_s
+                skip_title = True
+            if standalone.alt_series:
+                extra.append(('alternate_series_s', None, issue.series_name_s))
+            if standalone.alt_number:
+                extra.append(('alternate_number_s', None, issue.issue_num_s))
+
         # (book field, setting, scraped value)
         fields = [
-            ('series_s',         'update_series_b',       issue.series_name_s),
+            ('series_s',         'update_series_b',       series),
             ('number_s',         'update_number_b',       issue.issue_num_s),
             ('title_s',          'update_title_b',        issue.title_s),
             ('publisher_s',      'update_publisher_b',    issue.publisher_s),
@@ -243,9 +286,11 @@ class ComicBook(object):
             ('characters_sl',    'update_characters_b',   issue.characters_sl),
             ('issn_s',           'update_issn_b',         issue.issn_s),
             ('black_and_white',  'update_black_and_white_b', issue.black_and_white),
-        ]
+        ] + extra
         for field, flag, value in fields:
             if field == 'title_s' and skip_title:
+                bd.dont_update(field)
+            elif field == 'number_s' and standalone and standalone.alt_number:
                 bd.dont_update(field)
             elif allowed(flag, getattr(bd, field), value):
                 setattr(bd, field, value)

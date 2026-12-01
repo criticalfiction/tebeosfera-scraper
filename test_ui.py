@@ -273,14 +273,14 @@ def check_tab_text(when, index):
     check('%s: %s controls inside the tab' % (when, page.Text),
           lowest <= page.ClientSize.Height, (lowest, page.ClientSize.Height))
     return page
-for index in (1, 2):
+for index in (1, 2, 3):
     check_tab_text('config', index)
 # The reported cut-off: the font scaled for a larger display but the layout
 # not (the name style label wrapped "as:" onto a hidden second line, and
 # other text was cut off too). Done by making the font 1.5 times bigger:
 # in Dpi scaling mode that doesn't move or resize anything.
 form.Font = Font(form.Font.FontFamily, form.Font.Size * 1.5)
-for index in (1, 2):
+for index in (1, 2, 3):
     page = check_tab_text('config 150% text', index)
     snapshot(form, OUT + '\\config_%s_150_text.png' % page.Text.lower())
 form.Close()
@@ -312,5 +312,160 @@ finally:
     Resources.SETTINGS_FILE, Resources.ADVANCED_FILE = saved
     Directory.Delete(tmp, True)
 pump(1)
+
+# ------------------------------------------------------- issue search
+from System.Windows.Forms import Button as WButton, DialogResult, CheckBox as WCheckBox2, \
+    TextRenderer as WTextRenderer
+from System.Drawing import Font as WFont
+
+def all_controls(parent):
+    for c in parent.Controls:
+        yield c
+        for sub in all_controls(c):
+            yield sub
+
+def check_buttons_fit(form, when, font_scale=None):
+    '''Every button shows all its text and lies inside the form. With
+    font_scale the font is made that much bigger first (as on a scaled
+    display), which is what cut "Search Issues" off as "Search".'''
+    if font_scale:
+        form.Font = WFont(form.Font.FontFamily, form.Font.Size * font_scale)
+        pump(1)
+    problems = []
+    # labels and check boxes: all their text shown, and no overlapping
+    for c in all_controls(form):
+        if isinstance(c, (WLabel, WCheckBox)) and c.Visible and text_cut_off(c):
+            problems.append((c.Text[:30], text_cut_off(c)))
+    for b in [c for c in all_controls(form) if isinstance(c, WButton)]:
+        need = WTextRenderer.MeasureText(b.Text, b.Font)
+        if b.Width < need.Width + 6 or b.Height < need.Height:
+            problems.append((b.Text, 'text %dx%d, button %dx%d' % (
+                need.Width, need.Height, b.Width, b.Height)))
+        box = form.RectangleToClient(b.RectangleToScreen(b.ClientRectangle))
+        if not form.ClientRectangle.Contains(box):
+            problems.append((b.Text, 'outside the form: %s in %s' % (box, form.ClientRectangle)))
+    check('%s: all text shown, nothing outside the form' % when, not problems, problems)
+from searchform import SearchForm
+from standaloneform import StandaloneForm
+from dbmodels import StandaloneOptions, Issue, IssueRef
+
+def button(form, text):
+    return [c for c in all_controls(form) if isinstance(c, WButton) and c.Text == text][0]
+
+found = tbfscraper.search_issues('Andanzas por la India', 5)    # real .NET POST
+check('issue search via .NET HttpWebRequest', len(found) > 0, '%d results' % len(found))
+
+form = IssueForm(None, '', found, '3', 'Andanzas por la India')
+form.Show()
+pic, label = cover_state(form, 'IssueForm')
+dgv = form._IssueForm__dgv
+check('issue search list: collection name and number columns',
+      [c.HeaderText for c in dgv.Columns] == ['Collection', '#', 'Title', 'Date'],
+      [c.HeaderText for c in dgv.Columns])
+check('issue search list: collection shown as a name, not the site\'s capitals',
+      dgv.Rows[0].Cells['Collection'].Value == u'Jaimito (1943, Valenciana) -Aventuras-'
+      and dgv.Rows[0].Cells['Number'].Value == '1 (s/n)',
+      (dgv.Rows[0].Cells['Collection'].Value, dgv.Rows[0].Cells['Number'].Value))
+check('issue search list: wide enough to read', form.ClientSize.Width >= 900, form.ClientSize.Width)
+check('issue search list: site order kept',
+      [dgv.Rows[i].Tag.issue_key for i in range(dgv.Rows.Count)] == [r.issue_key for r in found])
+def check_grid_text_fits(form, when):
+    '''No cell of the issue list is cut off (shown as "Jaimito (1943, Valen...").'''
+    grid = form._IssueForm__dgv
+    cut = []
+    for r in range(grid.Rows.Count):
+        for c in range(grid.Columns.Count):
+            text = grid.Rows[r].Cells[c].Value
+            if text and WTextRenderer.MeasureText(text, grid.Font).Width > grid.Columns[c].Width:
+                cut.append((grid.Columns[c].HeaderText, text))
+    check('%s: no cell text cut off' % when, not cut, cut)
+pump(1)
+check_buttons_fit(form, 'issue search list')
+check_grid_text_fits(form, 'issue search list')
+check_buttons_fit(form, 'issue search list 150% text', 1.5)
+pump(1)
+check_grid_text_fits(form, 'issue search list 150% text')
+snapshot(form, OUT + '\issue_search_form_150_text.png')
+loaded = pump(30, lambda: pic.Visible and pic.Image is not None)
+check('issue search list: cover shown', loaded, label.Text)
+pump(1)
+snapshot(form, OUT + '\issue_search_form.png')
+button(form, 'Search Again').PerformClick()
+check('issue search list: Search Again goes back', form.DialogResult == DialogResult.Retry)
+form.Dispose()
+
+form = SearchForm(None, 'Jaimito', 'Jaimito')
+form.Show()
+pump(1)
+snapshot(form, OUT + '\search_form.png')
+check_buttons_fit(form, 'search')
+check_buttons_fit(form, 'search 150% text', 1.5)
+snapshot(form, OUT + '\search_form_150_text.png')
+button(form, 'Search Issues').PerformClick()
+check('search: Search Issues button', form.DialogResult == DialogResult.Yes)
+check('search: terms kept', form._SearchForm__search_terms_s == 'Jaimito')
+form.Dispose()
+
+series_refs = tbfscraper.search_collections('Jaimito', 25)
+form = SeriesForm(None, 'Jaimito', series_refs)
+form.Show()
+pump(1)
+snapshot(form, OUT + '\series_form_issues.png')
+check_buttons_fit(form, 'series')
+check_buttons_fit(form, 'series 150% text', 1.5)
+snapshot(form, OUT + '\series_form_150_text.png')
+order = [c.Text for c in [r for r in form.Controls if r.GetType().Name == 'FlowLayoutPanel'][0].Controls]
+check('series: Search Issues sits next to Search Again',
+      order.index('Search Issues') == order.index('Search Again') + 1, order)
+button(form, 'Search Issues').PerformClick()
+check('series: Search Issues button', form.DialogResult == DialogResult.No)
+form.Dispose()
+
+issue = Issue(IssueRef('', 'k', url_s='http://x'))
+issue.series_name_s = u'Colecci\xf3n Jaimito'
+issue.issue_num_s = '1'
+issue.title_s = u'Ser un Hombre. C\xf3mo y por Qu\xe9'
+form = StandaloneForm(None, issue, StandaloneOptions())
+form.Show()
+pump(1)
+boxes = [c for c in all_controls(form) if isinstance(c, WCheckBox2)]
+check('standalone: three checkboxes, none ticked by default',
+      len(boxes) == 3 and not any(b.Checked for b in boxes), [b.Checked for b in boxes])
+form.Dispose()
+form = StandaloneForm(None, issue, StandaloneOptions(True, True, True))
+form.Show()
+pump(1)
+boxes = [c for c in all_controls(form) if isinstance(c, WCheckBox2)]
+check('standalone: ticked as configured', all(b.Checked for b in boxes), [b.Checked for b in boxes])
+check('standalone: shows the values',
+      u'Colecci\xf3n Jaimito' in boxes[0].Text and '"1"' in boxes[1].Text
+      and u'Ser un Hombre' in boxes[2].Text, [b.Text for b in boxes])
+cut = [(b.Text[:30], text_cut_off(b)) for b in boxes if text_cut_off(b)]
+check('standalone: checkbox text all shown', not cut, cut)
+snapshot(form, OUT + '\standalone_form.png')
+check_buttons_fit(form, 'standalone')
+check_buttons_fit(form, 'standalone 150% text', 1.5)
+snapshot(form, OUT + '\standalone_form_150_text.png')
+boxes[1].Checked = False
+button(form, 'OK').PerformClick()
+from standaloneform import StandaloneFormResult
+res = StandaloneFormResult(form.DialogResult, form._StandaloneForm__result_options)
+opts = res.get_options()
+check('standalone: OK returns the ticked options',
+      res.equals('OK') and (opts.alt_series, opts.alt_number, opts.series_from_title) == (True, False, True),
+      res.get_debug_string())
+form.Dispose()
+form = StandaloneForm(None, issue, StandaloneOptions(True, True, True))
+form.Show()
+button(form, 'Go Back').PerformClick()
+check('standalone: Go Back', StandaloneFormResult(form.DialogResult).equals('BACK'))
+form.Dispose()
+blank = Issue(IssueRef('', 'k', url_s='http://x'))
+form = StandaloneForm(None, blank, StandaloneOptions(True, True, True))
+form.Show()
+boxes = [c for c in all_controls(form) if isinstance(c, WCheckBox2)]
+check('standalone: nothing to set, nothing ticked',
+      not any(b.Checked or b.Enabled for b in boxes), [(b.Checked, b.Enabled) for b in boxes])
+form.Dispose()
 
 print('%d failure(s)' % results.count(False))
