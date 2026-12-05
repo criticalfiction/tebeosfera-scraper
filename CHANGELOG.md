@@ -1,4 +1,12 @@
-# Changelog
+﻿# Changelog
+## 0.9.4
+### Fixed
+- Issue titles on pages where the series has a tagline under its name (for example El Jueves, "La revista para descojonarte todo el mes") no longer include the tagline: the title is now only the issue's own title ("Especial Cómics").
+
+### Changed
+- **Confirm issue selection** is now off by default.
+- The issues of a series are fetched once per series, not once per book.
+- A series' collection page (445 KB for a series with 2,400 issues) is downloaded once per scrape, not once per book.
 ## 0.9.3
 ### Added
 - **Search Issues.** On tebeosfera a collection is sometimes a comic line or

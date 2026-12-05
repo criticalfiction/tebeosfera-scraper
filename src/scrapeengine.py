@@ -117,6 +117,7 @@ class ScrapeEngine(object):
         '''The private implementation of the scrape method.'''
 
         self.status = [0, len(books)]
+        tbfscraper.clear_page_cache()
 
         # 1. Load configuration
         self.config = Configuration()
@@ -309,8 +310,12 @@ class ScrapeEngine(object):
             issue_ref = None
             if autoscrape_b:
                 if book.issue_num_s:
+                    if not scraped_series.issue_refs:
+                        scraped_series.issue_refs = \
+                            tbfscraper.query_issue_refs(series_ref)
                     issue_ref = tbfscraper.query_issue_ref(
-                        series_ref, book.issue_num_s)
+                        series_ref, book.issue_num_s,
+                        scraped_series.issue_refs)
                 if issue_ref is None:
                     log.debug('Auto-scrape could not find issue.')
                     del scrape_cache[key]
@@ -419,23 +424,24 @@ class ScrapeEngine(object):
         '''
         series_ref = scraped_series.series_ref
 
+        # Fetch all issues for this series (once per series, so the
+        # next books in it don't fetch the collection page again)
+        issue_refs = scraped_series.issue_refs
+        if not issue_refs:
+            issue_refs = tbfscraper.query_issue_refs(series_ref)
+            scraped_series.issue_refs = issue_refs
+
         # Try to auto-match the issue number first
         if not force_dialog_b and book.issue_num_s:
             try:
                 issue_ref = tbfscraper.query_issue_ref(
-                    series_ref, book.issue_num_s)
+                    series_ref, book.issue_num_s, issue_refs)
                 if issue_ref:
                     log.debug('Auto-matched issue #%s' % book.issue_num_s)
                     return IssueFormResult(DialogResult.OK,
                                            issue_ref)
             except:
                 log.debug_exc('Error auto-matching issue')
-
-        # Fetch all issues for this series
-        issue_refs = scraped_series.issue_refs
-        if not issue_refs:
-            issue_refs = tbfscraper.query_issue_refs(series_ref)
-            scraped_series.issue_refs = issue_refs
 
         if not issue_refs:
             # No issues found; show a message and return BACK

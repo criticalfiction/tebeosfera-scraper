@@ -169,6 +169,30 @@ def fetch_url(url, encoding='utf-8'):
 
 
 # ===========================================================================
+# Collection pages read during a scrape. A collection page can be hundreds
+# of KB (one dropdown entry per issue), and every book of a series needs it,
+# so it is downloaded once per run. The engine clears this when a run starts.
+__page_cache = {}
+PAGE_CACHE_MAX = 8
+
+
+def fetch_page_cached(url):
+    '''Like fetch_url, but remembers the page until clear_page_cache().'''
+    if url in __page_cache:
+        return __page_cache[url]
+    html = fetch_url(url)
+    if len(__page_cache) >= PAGE_CACHE_MAX:
+        __page_cache.clear()
+    __page_cache[url] = html
+    return html
+
+
+def clear_page_cache():
+    '''Forgets the pages remembered by fetch_page_cached.'''
+    __page_cache.clear()
+
+
+# ===========================================================================
 def post_url(url, fields, encoding='utf-8'):
     '''
     POSTs the given (name, value) pairs as a form to the URL (the way the
@@ -541,7 +565,7 @@ def query_issue_refs(series_ref, callback=None):
     log.debug('querying issues for series: %s' % series_ref.url_s)
 
     try:
-        html = fetch_url(series_ref.url_s)
+        html = fetch_page_cached(series_ref.url_s)
 
         # Cover, title and date from the page's gallery, by issue slug. It
         # lists the first 50 issues; the rest are read from their own page
@@ -646,16 +670,19 @@ def query_issue_refs(series_ref, callback=None):
 
 
 # ===========================================================================
-def query_issue_ref(series_ref, issue_num_s):
+def query_issue_ref(series_ref, issue_num_s, issue_refs=None):
     '''
     Attempts to find a specific IssueRef matching the given issue number
     within the given series. Returns None if no match is found.
+    Pass issue_refs (from query_issue_refs) to avoid fetching the
+    collection page again.
     '''
     if not issue_num_s:
         return None
     issue_num_s = sstr(issue_num_s).strip()
 
-    issue_refs = query_issue_refs(series_ref)
+    if not issue_refs:
+        issue_refs = query_issue_refs(series_ref)
     for ref in issue_refs:
         if ref.issue_num_s == issue_num_s:
             return ref
@@ -698,7 +725,7 @@ def query_issue(issue_ref, slow_data=False, name_style=NAME_SIGNATURE):
             collection_url = '%s/colecciones/%s.html' % (Resources.BASE_URL,
                                                           issue.series_key)
             try:
-                coll_html = fetch_url(collection_url)
+                coll_html = fetch_page_cached(collection_url)
                 parse_collection_page_for_issue(coll_html, issue)
             except Exception, ex:
                 log.debug('could not fetch collection page: %s' % sstr(ex))
@@ -952,8 +979,16 @@ def _issue_title(heading):
         if note:
             notes.append(utils.smart_title(note))
     main.append((heading or '')[pos:])
-    parts = re.split(r'(?i)<br\s*/?>', ''.join(main), 1)
-    own = _text(parts[1]) if len(parts) > 1 else ''
+    parts = re.split(r'(?i)<br\s*/?>', ''.join(main))
+    # The series can take two lines, each in a <span> of its own (the name,
+    # then its tagline: "EL JUEVES<br>LA REVISTA PARA ...<br>ESPECIAL
+    # COMICS"). The issue's own title is what follows those spans.
+    skip = 1
+    while skip < len(parts) - 1 and \
+            parts[skip].lstrip().lower().startswith('<span'):
+        skip += 1
+    own = ' '.join([_text(p) for p in parts[skip:]]).strip() \
+        if len(parts) > 1 else ''
     notes = [n[:1].upper() + n[1:] for n in notes]
     if own:
         return ' '.join([utils.smart_title(own)] + ['(%s)' % n for n in notes])

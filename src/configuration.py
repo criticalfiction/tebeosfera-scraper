@@ -53,7 +53,7 @@ class Configuration(object):
     ow_existing_b = True
     ignore_blanks_b = True
     autochoose_series_b = False
-    confirm_issue_b = True
+    confirm_issue_b = False
     download_thumbs_b = True
     preserve_thumbs_b = True
     fast_rescrape_b = True
