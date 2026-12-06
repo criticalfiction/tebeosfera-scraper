@@ -192,6 +192,9 @@ def clear_page_cache():
     __page_cache.clear()
 
 
+POST_TIMEOUT_MS = 180000
+
+
 # ===========================================================================
 def post_url(url, fields, encoding='utf-8'):
     '''
@@ -211,7 +214,9 @@ def post_url(url, fields, encoding='utf-8'):
         request.Referer = Resources.BASE_URL + '/'
         request.Headers.Add('X-Requested-With', 'XMLHttpRequest')
         request.CookieContainer = __cookie_container
-        request.Timeout = 60000
+        # The site's search is slow for short, common words: "Humo" took
+        # 56 seconds to return its 493 results, so 60 seconds timed out.
+        request.Timeout = POST_TIMEOUT_MS
         request.ContentLength = data.Length
         out = request.GetRequestStream()
         try:
@@ -292,15 +297,32 @@ def _post_search(table, search_terms):
     Posts a search to the site's search endpoint for one table and returns
     the HTML of its results.
     '''
-    log.debug('searching tebeosfera (%s) for: %s' % (table, search_terms))
-    html = post_url(full_url(SEARCH_PATH),
-                    [('tabla', table), ('busqueda', search_terms)])
-    # The endpoint answers "Error de acceso ajax (...)" if it doesn't like
-    # the request (e.g. no tebeosfera Referer). Don't report that as "no
-    # results".
-    if html and html.strip().startswith('Error de acceso'):
-        raise Exception('tebeosfera.com refused the search request: %s'
-                        % html.strip()[:80])
+    # The site finds nothing for most terms with an apostrophe ("L'Eternauta"
+    # and "Pif's" find nothing; "L Eternauta" finds the same as "Eternauta").
+    # It does find a few titles that have one ("D'Artagnan"), so the terms
+    # are searched as typed first, then with the apostrophe as a space, then
+    # without it. A typographic apostrophe finds nothing, so it counts too.
+    attempts = [search_terms]
+    if re.search(u"['\u2018\u2019`\u00b4]", search_terms):
+        plain = re.sub(u"[\u2018\u2019`\u00b4]", "'", search_terms)
+        for variant in (plain, plain.replace("'", ' '), plain.replace("'", '')):
+            variant = ' '.join(variant.split())
+            if variant and variant not in attempts:
+                attempts.append(variant)
+
+    html = ''
+    for terms in attempts:
+        log.debug('searching tebeosfera (%s) for: %s' % (table, terms))
+        html = post_url(full_url(SEARCH_PATH),
+                        [('tabla', table), ('busqueda', terms)])
+        # The endpoint answers "Error de acceso ajax (...)" if it doesn't
+        # like the request (e.g. no tebeosfera Referer). Don't report that
+        # as "no results".
+        if html and html.strip().startswith('Error de acceso'):
+            raise Exception('tebeosfera.com refused the search request: %s'
+                            % html.strip()[:80])
+        if html and 'class="linea_resultados"' in html:
+            break
     return html
 
 
@@ -327,8 +349,18 @@ def search_collections(search_terms, max_results=0):
     results = [r[-1] for r in ranked]
     log.debug('search found %d results' % len(results))
     if max_results > 0:
+        # Exact matches tie, and are then ordered by name and year, so
+        # cutting them off at max_results hides some arbitrarily ("Pulgarcito"
+        # has 36 series of that name; the 2014 one came 35th). Keep them all,
+        # up to a ceiling, and cut only the weaker matches.
+        exact = [r[-1] for r in ranked if r[0] == 0]
+        if len(exact) > max_results:
+            max_results = min(len(exact), EXACT_MATCHES_MAX)
         results = results[:max_results]
     return results
+
+
+EXACT_MATCHES_MAX = 100
 
 
 # ===========================================================================

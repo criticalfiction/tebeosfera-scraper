@@ -1,4 +1,9 @@
 ﻿# Changelog
+## 0.9.5
+### Fixed
+- Searching for a title with an apostrophe ("L'Eternauta", "Pif's") found nothing, because the site finds nothing for most terms that have one. If the search as typed finds nothing, it is now repeated with the apostrophe as a space, then without it. A typographic apostrophe counts as a plain one.
+- The series list no longer drops exact matches. Results were cut at **Max search results** (25) after sorting, and series with the same name sort by year, so a search such as "Pulgarcito" (36 series of that name) hid the later ones, including 2014. All exact matches are now kept, up to 100; only weaker matches are cut.
+- Searches no longer time out on common words. tebeosfera takes close to a minute to answer a search such as "Humo" (493 results), and the plugin gave up after 60 seconds. It now waits up to 3 minutes.
 ## 0.9.4
 ### Fixed
 - Issue titles on pages where the series has a tagline under its name (for example El Jueves, "La revista para descojonarte todo el mes") no longer include the tagline: the title is now only the issue's own title ("Especial Cómics").
